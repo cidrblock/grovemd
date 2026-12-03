@@ -9,8 +9,16 @@ const noteElement = document.getElementById('note');
 let state = { query: '', results: [] };
 let busy = false;
 
-function isCogsworthHost() {
-  return app.getHostVersion()?.name?.toLowerCase() === 'cogsworth';
+// A host can run grove_read for us only when it advertises the serverTools
+// capability. A host that cannot gets the note handed to the chat as a message
+// instead, which the chat's intent routes back to grove_read. The host's name
+// says nothing about either: Rakazo answers to "rakazo" and refuses tools/call.
+function canRunServerTools() {
+  return Boolean(app.getHostCapabilities()?.serverTools);
+}
+
+function openNoteMessage(path) {
+  return `please open this grove note in the grove app titled ${path}`;
 }
 
 function showError(message) {
@@ -33,13 +41,13 @@ async function callTool(name, arguments_) {
   return result.structuredContent ?? {};
 }
 
-async function selectDocument(result, index) {
+async function selectDocument(result) {
   if (busy) return;
   busy = true;
   for (const button of resultsElement.querySelectorAll('button')) button.disabled = true;
   try {
-    if (isCogsworthHost()) {
-      await app.sendMessage({ role: 'user', content: [{ type: 'text', text: String(index) }] });
+    if (!canRunServerTools()) {
+      await app.sendMessage({ role: 'user', content: [{ type: 'text', text: openNoteMessage(result.path) }] });
       return;
     }
     render(await callTool('grove_read', { path: result.path, query: state.query }));
@@ -55,7 +63,7 @@ async function returnToResults() {
   busy = true;
   back.disabled = true;
   try {
-    if (isCogsworthHost()) {
+    if (!canRunServerTools()) {
       await app.sendMessage({ role: 'user', content: [{ type: 'text', text: `grove ${state.query}` }] });
       return;
     }
@@ -92,12 +100,12 @@ function renderResults(data) {
     return;
   }
 
-  if (state.query && state.results.length === 1) {
-    void selectDocument(state.results[0], 1);
+  if (canRunServerTools() && state.query && state.results.length === 1) {
+    void selectDocument(state.results[0]);
     return;
   }
 
-  for (const [index, result] of state.results.entries()) {
+  for (const result of state.results) {
     const button = document.createElement('button');
     const name = document.createElement('span');
     const path = document.createElement('span');
@@ -114,7 +122,7 @@ function renderResults(data) {
       preview.textContent = result.preview;
       button.append(preview);
     }
-    button.addEventListener('click', () => void selectDocument(result, index + 1));
+    button.addEventListener('click', () => void selectDocument(result));
     resultsElement.append(button);
   }
 }
